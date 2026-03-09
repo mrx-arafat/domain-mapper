@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from "react";
 
+const ALL_TLDS = [".com", ".ai", ".io", ".dev", ".app", ".co", ".xyz", ".tech"];
+
 interface DomainResult {
   domain: string;
   available: boolean;
@@ -56,7 +58,11 @@ function DomainRow({ result }: { result: DomainResult }) {
         }`}
       >
         {name}
-        <span className={result.available ? "text-foreground/50" : "text-foreground/25"}>
+        <span
+          className={
+            result.available ? "text-foreground/50" : "text-foreground/25"
+          }
+        >
           {tld}
         </span>
       </span>
@@ -76,10 +82,27 @@ export function DomainSearch() {
   const [baseName, setBaseName] = useState("");
   const [exactResults, setExactResults] = useState<DomainResult[]>([]);
   const [suggestions, setSuggestions] = useState<DomainResult[]>([]);
-  const [phase, setPhase] = useState<"idle" | "exact" | "suggestions" | "done">("idle");
+  const [phase, setPhase] = useState<
+    "idle" | "exact" | "suggestions" | "done"
+  >("idle");
   const [stats, setStats] = useState({ total: 0, available: 0 });
-  const [filter, setFilter] = useState<"all" | "available" | "taken">("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "available" | "taken"
+  >("all");
+  const [tldFilters, setTldFilters] = useState<Set<string>>(new Set());
   const abortRef = useRef<AbortController | null>(null);
+
+  const toggleTld = (tld: string) => {
+    setTldFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(tld)) {
+        next.delete(tld);
+      } else {
+        next.add(tld);
+      }
+      return next;
+    });
+  };
 
   const search = async (q: string) => {
     if (!q.trim()) {
@@ -91,7 +114,6 @@ export function DomainSearch() {
       return;
     }
 
-    // Abort previous
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -164,10 +186,14 @@ export function DomainSearch() {
     };
   }, []);
 
-  const filterResults = (results: DomainResult[]) =>
+  const applyFilters = (results: DomainResult[]) =>
     results.filter((r) => {
-      if (filter === "available") return r.available;
-      if (filter === "taken") return !r.available;
+      if (statusFilter === "available" && !r.available) return false;
+      if (statusFilter === "taken" && r.available) return false;
+      if (tldFilters.size > 0) {
+        const tld = r.domain.slice(r.domain.indexOf("."));
+        if (!tldFilters.has(tld)) return false;
+      }
       return true;
     });
 
@@ -204,7 +230,7 @@ export function DomainSearch() {
         </div>
       )}
 
-      {/* Stats & Filter */}
+      {/* Stats + Status Filter */}
       {hasResults && (
         <div className="mt-5 flex items-center justify-between">
           <p className="text-sm text-foreground/50">
@@ -229,9 +255,9 @@ export function DomainSearch() {
             {(["all", "available", "taken"] as const).map((f) => (
               <button
                 key={f}
-                onClick={() => setFilter(f)}
+                onClick={() => setStatusFilter(f)}
                 className={`rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors ${
-                  filter === f
+                  statusFilter === f
                     ? "bg-foreground text-background"
                     : "text-foreground/50 hover:text-foreground/70"
                 }`}
@@ -240,6 +266,36 @@ export function DomainSearch() {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* TLD Filter */}
+      {hasResults && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {ALL_TLDS.map((tld) => {
+            const active = tldFilters.has(tld);
+            return (
+              <button
+                key={tld}
+                onClick={() => toggleTld(tld)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-all ${
+                  active
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+                    : "border-foreground/8 text-foreground/40 hover:border-foreground/15 hover:text-foreground/60"
+                }`}
+              >
+                {tld}
+              </button>
+            );
+          })}
+          {tldFilters.size > 0 && (
+            <button
+              onClick={() => setTldFilters(new Set())}
+              className="rounded-full px-3 py-1 text-xs font-medium text-foreground/30 transition-colors hover:text-foreground/50"
+            >
+              Clear
+            </button>
+          )}
         </div>
       )}
 
@@ -254,7 +310,7 @@ export function DomainSearch() {
             <div className="h-px flex-1 bg-foreground/[0.06]" />
           </div>
           <div className="space-y-1.5">
-            {filterResults(exactResults).map((r) => (
+            {applyFilters(exactResults).map((r) => (
               <DomainRow key={r.domain} result={r} />
             ))}
           </div>
@@ -277,7 +333,7 @@ export function DomainSearch() {
             <div className="h-px flex-1 bg-foreground/[0.06]" />
           </div>
           <div className="space-y-1.5">
-            {filterResults(suggestions).map((r) => (
+            {applyFilters(suggestions).map((r) => (
               <DomainRow key={r.domain} result={r} />
             ))}
           </div>

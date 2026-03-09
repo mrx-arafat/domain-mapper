@@ -1,36 +1,135 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Domain Mapper
 
-## Getting Started
+AI-powered domain name generator and availability checker. Find your perfect domain name in seconds.
 
-First, run the development server:
+![Domain Mapper](public/dmapper.png)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## What It Does
+
+Type a domain name like `aiunicorn.com` and Domain Mapper will:
+
+1. **Check exact availability** -- instantly checks your domain across 8 TLDs (`.com`, `.ai`, `.io`, `.dev`, `.app`, `.co`, `.xyz`, `.tech`)
+2. **Generate smart alternatives** -- uses Google Gemini AI to suggest brandable domain names that capture the same intent as your search
+3. **Show results in real-time** -- exact matches appear first (fast DNS), AI suggestions stream in after
+
+The AI doesn't just append "get" or "hub" to your word. It thinks like a branding strategist -- understanding *why* you want a domain and suggesting names someone would actually pick as their company name (portmanteaus, phonetic plays, metaphors, invented words).
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────┐
+│                     Frontend                         │
+│              Next.js + Tailwind CSS                  │
+│                                                      │
+│  ┌──────────┐  ┌──────────────┐  ┌───────────────┐  │
+│  │  Search   │  │  TLD Filter  │  │ Status Filter │  │
+│  │  Input    │  │  .com .ai .. │  │ All/Avail/Tkn │  │
+│  └────┬─────┘  └──────────────┘  └───────────────┘  │
+│       │                                              │
+│       ▼                                              │
+│  ┌─────────────────────────────────────────────┐     │
+│  │         Streaming Results Display            │     │
+│  │  Phase 1: Exact Match (skeleton → results)   │     │
+│  │  Phase 2: AI Suggestions (skeleton → results)│     │
+│  └─────────────────────────────────────────────┘     │
+└──────────────────────┬──────────────────────────────┘
+                       │ POST /api/search (streamed NDJSON)
+                       ▼
+┌─────────────────────────────────────────────────────┐
+│                   API Route                          │
+│            src/app/api/search/route.ts               │
+│                                                      │
+│  1. Parse input ("AI unicorn.com" → "aiunicorn")    │
+│  2. Stream Phase 1: Exact domain check              │
+│  3. Stream Phase 2: AI suggestions + check          │
+│                                                      │
+│  ┌─────────────┐  ┌──────────────┐  ┌────────────┐ │
+│  │   Input      │  │   Gemini AI  │  │   DNS      │ │
+│  │   Parser     │  │   Name Gen   │  │   Checker  │ │
+│  └─────────────┘  └──────────────┘  └────────────┘ │
+│                                                      │
+│  ┌──────────────────────────────────────────────┐   │
+│  │            In-Memory Cache (24h TTL)          │   │
+│  └──────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Request Flow
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+User types "aiunicorn.com" → hits Search
+  │
+  ├─ Phase 1 (instant): Parse → DNS check aiunicorn across 8 TLDs → stream results
+  │
+  └─ Phase 2 (~1-2s): Gemini generates 30 brandable names
+                        → expand each across 8 TLDs (240 domains)
+                        → parallel DNS check all
+                        → sort by .com availability
+                        → stream results
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Key Files
 
-## Learn More
+```
+src/
+├── app/
+│   ├── api/search/route.ts    ← Streaming API endpoint
+│   ├── layout.tsx
+│   ├── page.tsx
+│   └── globals.css
+├── components/
+│   └── domain-search.tsx      ← Client UI with streaming + filters
+└── lib/
+    ├── name-generator.ts      ← Input parser + TLD expansion
+    ├── gemini.ts              ← AI name generation (Gemini 2.0 Flash)
+    └── domain-checker.ts      ← Parallel DNS availability checker
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Performance
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **Parallel DNS** -- hundreds of domains checked simultaneously via `Promise.all`
+- **Streaming response** -- exact matches appear in ~200ms, AI suggestions follow
+- **24h in-memory cache** -- repeat searches are instant
+- **Request abort** -- new search cancels previous in-flight request
+- **Skeleton loading** -- pulsing placeholders keep users engaged
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Setup
 
-## Deploy on Vercel
+```bash
+# Clone
+git clone <repo-url>
+cd domain-mapper
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# Install
+npm install
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# Configure
+cp .env.example .env.local
+# Edit .env.local and add your Gemini API key
+
+# Run
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+## Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `GEMINI_API_KEY` | Google Gemini API key ([Get one here](https://aistudio.google.com/apikey)) |
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router)
+- **Styling**: Tailwind CSS 4
+- **AI**: Google Gemini 2.0 Flash
+- **Domain Check**: Node.js `dns/promises` (parallel resolution)
+- **Language**: TypeScript
+```markdown
+## Credits
+
+Built by [mrx-arafat](https://github.com/mrx-arafat).
+
+**GitHub Repository**: [mrx-arafat/domain-mapper](https://github.com/mrx-arafat/domain-mapper)
+```
